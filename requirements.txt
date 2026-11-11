@@ -1,0 +1,2 @@
+# No third-party Python dependencies are required for the processing scripts.
+# Python 3.10+ standard library only.

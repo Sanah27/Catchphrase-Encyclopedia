@@ -1,0 +1,26 @@
+# Third-party subtitle corpora and local inputs (not redistributed)
+/raw/
+/outputs/
+*.vtt
+*Transcripts*.zip
+
+# Local credentials
+*cookies*.txt
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# IDE/OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Full research glossary (kept local; see data/glossary_example.csv)
+/data/glossary_candidates.csv
