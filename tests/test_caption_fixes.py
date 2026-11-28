@@ -95,6 +95,26 @@ class BuilderFixTests(unittest.TestCase):
         self.assertEqual(bmc.guess_type("Something", None), ("unknown", "unknown"))
         self.assertEqual(bmc.guess_type("Watch it on #WOWPresentsPlus", 400.0)[0], "promo")
 
+    def test_iltw_react_to_is_full_episode(self):
+        title = "Drag Queens Trixie Mattel & Katya React to Ratched ｜ I Like to Watch ｜ Netflix"
+        self.assertEqual(bmc.guess_type(title, 923.0, "I Like to Watch"), ("full_episode", "title_heuristic"))
+        # Only applies to I Like to Watch; same words in another show fall through to duration.
+        self.assertEqual(bmc.guess_type("Katya Reacts to Trixie React to Things", 923.0, "UNHhhh"), ("unknown", "unknown"))
+        self.assertEqual(bmc.guess_type(title, 923.0), ("unknown", "unknown"))
+
+    def test_unhhhh_numbered_title_is_full_episode(self):
+        self.assertEqual(bmc.guess_type("UNHhhh 96： ＂Gaming＂ with Trixie Mattel", 733.0, "UNHhhh"),
+                         ("full_episode", "title_heuristic"))
+        self.assertEqual(bmc.guess_type("UNHhhh 137: I'm Sick Part 1", 765.0)[0], "full_episode")
+        # A number without the colon is not enough.
+        self.assertEqual(bmc.guess_type("UNHhhh 2026 recap", 765.0), ("unknown", "unknown"))
+
+    def test_unhhhh_editors_is_compilation(self):
+        self.assertEqual(bmc.guess_type("From the UNHhhh Editors - Why R Humans： ＂Money＂", 904.0, "UNHhhh"),
+                         ("compilation", "title_heuristic"))
+        # Must start the title.
+        self.assertEqual(bmc.guess_type("A Note From the UNHhhh Editors", 904.0), ("unknown", "unknown"))
+
     def test_revisiting_hint(self):
         self.assertEqual(bmc.guess_relationship("Revisiting the Comedic Genius of Macy Rodman")[0], "repost")
         self.assertEqual(bmc.guess_relationship("Hard Turds Only")[0], "unknown")

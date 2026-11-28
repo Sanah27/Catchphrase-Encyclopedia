@@ -72,7 +72,7 @@ def _float_or_none(value) -> float | None:
     return v if v > 0 else None
 
 
-def guess_type(title: str, duration: float | None = None) -> tuple[str, str]:
+def guess_type(title: str, duration: float | None = None, show: str | None = None) -> tuple[str, str]:
     """Conservative hint from title, then caption duration; human review is needed."""
     s = title.casefold()
     squashed = s.replace(" ", "")
@@ -80,11 +80,20 @@ def guess_type(title: str, duration: float | None = None) -> tuple[str, str]:
         return "short", "title_heuristic"
     if re.search(r"\b(best of|compilation|supercut|highlights|funniest moments)\b", s):
         return "compilation", "title_heuristic"
+    # "From the UNHhhh Editors - Why R Humans: ..." videos are assembled from earlier episodes.
+    if s.startswith("from the unhhhh editors"):
+        return "compilation", "title_heuristic"
     if re.search(r"\b(live stream|livestream|streaming pile|unhhhh live|live show)\b", s):
         return "live", "title_heuristic"
     if re.search(r"\b(trailer|teaser|promo)\b", s) or ("watch" in s and "wowpresentsplus" in squashed):
         return "promo", "title_heuristic"
     if re.search(r"\b(?:episode|ep\.?)[ #:-]*\d{1,4}\b", s):
+        return "full_episode", "title_heuristic"
+    # Numbered UNHhhh episodes: "UNHhhh 96: ..." (YouTube titles often use the full-width colon).
+    if re.search(r"\bunhhhh\s+\d{1,4}\s*[:：]", s):
+        return "full_episode", "title_heuristic"
+    # I Like to Watch episodes: "... React to <title> | I Like to Watch | Netflix".
+    if show == "I Like to Watch" and "react to" in s:
         return "full_episode", "title_heuristic"
     if duration is not None:
         if duration <= SHORT_MAX_SECONDS:
@@ -234,7 +243,7 @@ def build(root: Path, out: Path, overrides_path: Path | None = None, min_words: 
             ident = (show, row["video_id"])
             if ident in episodes:
                 raise ValueError(f"Duplicate video {ident} in {base}")
-            content_type, basis = guess_type(row["video_title"], _float_or_none(row["last_caption_seconds"]))
+            content_type, basis = guess_type(row["video_title"], _float_or_none(row["last_caption_seconds"]), show)
             relationship, rel_basis = guess_relationship(row["video_title"])
             override = overrides.get(ident, {})
             if override.get("content_type"):
