@@ -13,34 +13,22 @@ from __future__ import annotations
 import argparse
 import csv
 from pathlib import Path
-import re
 import sys
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vtt_clean import is_rolling, parse_vtt, raw_word_count  # noqa: E402
-
-NAME_RE = re.compile(r"\[([\w-]{11})\]\.([\w-]+)\.vtt$", re.IGNORECASE)
-LANG_PREFERENCE = ["en-US", "en-GB", "en-CA", "en"]
+from process_transcripts import LANGUAGE_PRIORITY, video_metadata  # noqa: E402
 
 
 def pick_tracks(names: list[str]) -> dict[str, str]:
-    by_id: dict[str, dict[str, str]] = {}
+    """Choose one English track per video, using the same rule as process_transcripts.py."""
+    candidates: dict[str, list[tuple[int, str]]] = {}
     for n in names:
-        m = NAME_RE.search(n)
-        if m:
-            by_id.setdefault(m.group(1), {})[m.group(2)] = n
-    chosen = {}
-    for vid, tracks in by_id.items():
-        for lang in LANG_PREFERENCE:
-            if lang in tracks:
-                chosen[vid] = tracks[lang]
-                break
-        else:
-            en = sorted(l for l in tracks if l.lower().startswith("en"))
-            if en:
-                chosen[vid] = tracks[en[0]]
-    return chosen
+        info = video_metadata(n)
+        if info and info[1] in LANGUAGE_PRIORITY:
+            candidates.setdefault(info[0], []).append((LANGUAGE_PRIORITY[info[1]], n))
+    return {vid: min(tracks)[1] for vid, tracks in candidates.items()}
 
 
 def main():

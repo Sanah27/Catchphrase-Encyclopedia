@@ -11,8 +11,8 @@ The repository contains code, tests, and documentation only. Downloaded captions
 - **Found and fixed a 3× word-count inflation in YouTube auto-captions.** Rolling auto-captions repeat each line across consecutive cues, so naive parsing counted most speech two or three times. `vtt_clean.py` keeps each spoken line once, and `audit_captions.py` checks the result against realistic speaking rates.
 - **Standard library only.** Python 3.10+, no third-party dependencies, so it is easy to rerun.
 - **Evidence-first matching.** Every match links to the exact YouTube timestamp and goes into a human review queue. Matches are treated as candidates, not facts.
-- **Annotation-safe reruns.** Reprocessing never overwrites human review decisions; rows that disappear upstream are kept and flagged `stale_upstream`.
-- **Tested.** 15 unit tests on synthetic caption fixtures, run in GitHub Actions.
+- **Annotation-safe reruns.** The review queue is rebuilt on every run, so new matches always appear, while existing human decisions are carried over; annotated rows that disappear upstream are kept and flagged `stale_upstream`.
+- **Tested.** Unit tests on synthetic caption fixtures, run in GitHub Actions.
 
 ### Caption deduplication results
 

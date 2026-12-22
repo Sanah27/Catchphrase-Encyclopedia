@@ -17,7 +17,6 @@ Standard library only, Python 3.10+.
 """
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass
 import html
 import re
@@ -105,26 +104,3 @@ def raw_word_count(raw: str) -> int:
     """Naive count over every cue line, no deduplication (for auditing)."""
     return sum(len(clean_line(x).split()) for _, _, lines in parse_blocks(raw) for x in lines)
 
-
-def merge_nearby_hits(hits: list[dict], window_seconds: float = 5.0) -> list[dict]:
-    """Collapse matches of the same glossary entry in the same video that start
-    within window_seconds of the first hit in a cluster. Keeps the earliest hit
-    and records merged_count. Note: a phrase genuinely said twice within the
-    window also becomes one hit.
-    """
-    groups = defaultdict(list)
-    for h in hits:
-        groups[(h.get("show", ""), h["video_id"], h["glossary_id"])].append(h)
-    result = []
-    for items in groups.values():
-        items.sort(key=lambda h: float(h["start_seconds"]))
-        anchor = None
-        for h in items:
-            t = float(h["start_seconds"])
-            if anchor is not None and t - float(anchor["start_seconds"]) <= window_seconds:
-                anchor["merged_count"] += 1
-                continue
-            anchor = {**h, "merged_count": 1}
-            result.append(anchor)
-    result.sort(key=lambda h: (h.get("show", ""), h["video_id"], float(h["start_seconds"]), h["glossary_id"]))
-    return result

@@ -23,7 +23,6 @@ import vtt_clean as _vtt_clean  # noqa: E402
 
 VIDEO_FILE = re.compile(r"\[(?P<id>[A-Za-z0-9_-]{11})\]\.(?P<lang>[A-Za-z0-9-]+)\.vtt$", re.I)
 TIME = re.compile(r"(?:(?P<h>\d+):)?(?P<m>\d{2}):(?P<s>\d{2})\.(?P<ms>\d{3})$")
-TAG = re.compile(r"<[^>]*>")
 TOKEN = re.compile(r"[a-z0-9]+")
 LANGUAGE_PRIORITY = {"en-US": 0, "en": 1, "en-GB": 2, "en-en-US": 3}
 
@@ -57,10 +56,6 @@ def normalize(text: str) -> str:
     text = "".join(c for c in text if not unicodedata.combining(c))
     text = text.replace("’", "").replace("'", "")
     return " ".join(TOKEN.findall(text))
-
-
-def clean_caption(text: str) -> str:
-    return " ".join(TAG.sub("", html.unescape(text)).split())
 
 
 def parse_vtt(content: str) -> list[Cue]:

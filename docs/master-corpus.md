@@ -14,7 +14,7 @@ No new Python packages are required. The script reads the existing outputs for `
 - `master_cues.csv` — all original processed subtitle cues, unchanged, with source metadata added. This is a **large** CSV.
 - `master_phrase_occurrences.csv` — all literal-match candidates, including source metadata.
 - `master_phrase_summary.csv` — counts by candidate phrase and show; all glossary entries represented.
-- `master_review_queue.csv` — review decisions and speaker notes gathered from each show's review queue. On later runs, existing master-review annotations are preserved, and newly found rows are appended. Back up annotations before changing your per-show processing pipeline.
+- `master_review_queue.csv` — the file for human review decisions and speaker notes. One row per phrase match, rebuilt on every run from each show's `phrase_occurrences.csv`, so new matches always appear. Existing decisions are carried over from this file, then from any per-show `review_queue.csv`. Back up annotations before changing the processing pipeline.
 - `possible_repeated_excerpts.csv` — identical long caption excerpts matched to the same glossary entry in multiple video records. **Potential review leads only**; identical jokes can also be said independently, and segmentation/transcription differences can hide copied clips.
 - `master_summary.json` — total counts and important interpretation limits.
 
@@ -42,7 +42,7 @@ The `content_type_basis` field reveals whether a label came from a **title heuri
 ## Methodological caveats
 
 - Rolling auto-caption overlap must be removed upstream (`scripts/vtt_clean.py`); check with `scripts/audit_captions.py`. Even after that, cue counts are not counts of independent spoken sentences.
-- Rows in `master_review_queue.csv` that a reprocessing run no longer produces are kept and marked `row_status = stale_upstream`.
+- Annotated rows in `master_review_queue.csv` that a reprocessing run no longer produces are kept and marked `row_status = stale_upstream`; unannotated ones are dropped. Decisions are matched by show, glossary entry, video and start time, so a change that shifts timestamps will mark earlier decisions stale.
 - `matched_variant` can be an ordinary phrase or name, not a real catchphrase; do not treat matches as verified.
 - Speakers remain unverified; guest and background-media speech can appear.
 - The exact-repeated-excerpt output is **not** a complete audio/video near-duplicate detector.

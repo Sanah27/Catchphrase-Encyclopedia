@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from vtt_clean import merge_nearby_hits, parse_vtt, raw_word_count  # noqa: E402
+from vtt_clean import parse_vtt, raw_word_count  # noqa: E402
 import build_master_corpus as bmc  # noqa: E402
 
 # Shape of a YouTube auto-generated track: inline word timings, a single-space
@@ -75,18 +75,6 @@ class VttCleanTests(unittest.TestCase):
         cues = parse_vtt(MANUAL)
         self.assertEqual([c.text for c in cues], ["Hello everyone.", "Hello everyone."])
 
-    def test_merge_nearby_hits(self):
-        hits = [
-            {"show": "S", "video_id": "v", "glossary_id": "g1", "start_seconds": "10.0"},
-            {"show": "S", "video_id": "v", "glossary_id": "g1", "start_seconds": "12.4"},
-            {"show": "S", "video_id": "v", "glossary_id": "g1", "start_seconds": "30.0"},
-            {"show": "S", "video_id": "v", "glossary_id": "g2", "start_seconds": "11.0"},
-        ]
-        merged = merge_nearby_hits(hits, 5.0)
-        self.assertEqual(len(merged), 3)
-        first = next(h for h in merged if h["glossary_id"] == "g1" and h["start_seconds"] == "10.0")
-        self.assertEqual(first["merged_count"], 2)
-
 
 class BuilderFixTests(unittest.TestCase):
     def test_duration_fallback(self):
@@ -116,37 +104,82 @@ class BuilderFixTests(unittest.TestCase):
         self.assertEqual(bmc.guess_type("A Note From the UNHhhh Editors", 904.0), ("unknown", "unknown"))
 
     def test_revisiting_hint(self):
-        self.assertEqual(bmc.guess_relationship("Revisiting the Comedic Genius of Macy Rodman")[0], "repost")
-        self.assertEqual(bmc.guess_relationship("Hard Turds Only")[0], "unknown")
+        self.assertEqual(bmc.guess_relationship("Revisiting a Classic Episode")[0], "repost")
+        self.assertEqual(bmc.guess_relationship("An Ordinary Episode Title")[0], "unknown")
 
-    def test_review_queue_keeps_stale_annotations_and_missing_videos(self):
+    EPISODES = {("UNHhhh", "aaaaaaaaaaa"): {"episode_key": "unhhhh:aaaaaaaaaaa",
+                                            "content_type": "short", "source_relationship": "unknown"}}
+
+    @staticmethod
+    def _write(path, cols, rows):
+        with path.open("w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, fieldnames=cols)
+            w.writeheader()
+            w.writerows({c: "" for c in cols} | r for r in rows)
+
+    @staticmethod
+    def _read(path):
+        with path.open(encoding="utf-8-sig") as f:
+            return list(csv.DictReader(f))
+
+    def _hit(self, gid, start):
+        return {"show": "UNHhhh", "glossary_id": gid, "video_id": "aaaaaaaaaaa", "start_seconds": start}
+
+    def test_review_queue_keeps_stale_annotations_only(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            slug = "unhhhh"
-            (root / slug).mkdir()
-            cols = bmc.REVIEW_FIELDS
-            with (root / slug / "review_queue.csv").open("w", newline="", encoding="utf-8-sig") as f:
-                w = csv.DictWriter(f, fieldnames=cols)
-                w.writeheader()
-                w.writerow({c: "" for c in cols} | {"show": "UNHhhh", "glossary_id": "g1",
-                                                    "video_id": "aaaaaaaaaaa", "start_seconds": "20.0"})
+            (root / "unhhhh").mkdir()
+            self._write(root / "unhhhh" / "phrase_occurrences.csv", bmc.HIT_FIELDS, [self._hit("g1", "20.0")])
             target = root / "master_review_queue.csv"
-            with target.open("w", newline="", encoding="utf-8-sig") as f:
-                w = csv.DictWriter(f, fieldnames=cols)
-                w.writeheader()
-                w.writerow({c: "" for c in cols} | {"show": "UNHhhh", "glossary_id": "g1",
-                                                    "video_id": "bbbbbbbbbbb", "start_seconds": "100.0",
-                                                    "editorial_decision": "keep"})
-            episodes = {("UNHhhh", "aaaaaaaaaaa"): {"episode_key": "unhhhh:aaaaaaaaaaa",
-                                                    "content_type": "short", "source_relationship": "unknown"}}
-            total, stale = bmc.merge_review_queue(root, target, episodes, (("UNHhhh", slug),))
+            self._write(target, bmc.REVIEW_FIELDS, [
+                {"show": "UNHhhh", "glossary_id": "g1", "video_id": "bbbbbbbbbbb",
+                 "start_seconds": "100.0", "editorial_decision": "keep"},
+                {"show": "UNHhhh", "glossary_id": "g1", "video_id": "bbbbbbbbbbb",
+                 "start_seconds": "200.0", "editorial_decision": "unreviewed"},
+            ])
+            total, stale = bmc.merge_review_queue(root, target, self.EPISODES, (("UNHhhh", "unhhhh"),))
             self.assertEqual((total, stale), (2, 1))
-            with target.open(encoding="utf-8-sig") as f:
-                rows = list(csv.DictReader(f))
+            rows = self._read(target)
             self.assertEqual([r["start_seconds"] for r in rows], ["20.0", "100.0"])  # numeric sort
             self.assertEqual(rows[1]["editorial_decision"], "keep")
             self.assertEqual(rows[1]["row_status"], "stale_upstream")
             self.assertFalse((root / "master_review_queue.csv.tmp").exists())
+
+    def test_review_queue_picks_up_new_matches_on_rerun(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "unhhhh").mkdir()
+            occurrences = root / "unhhhh" / "phrase_occurrences.csv"
+            target = root / "master_review_queue.csv"
+            sources = (("UNHhhh", "unhhhh"),)
+            # The per-show queue is written once and never updated; it must not limit the master queue.
+            self._write(root / "unhhhh" / "review_queue.csv", bmc.REVIEW_FIELDS,
+                        [self._hit("g1", "20.0") | {"editorial_decision": "unreviewed"}])
+            self._write(occurrences, bmc.HIT_FIELDS, [self._hit("g1", "20.0")])
+            bmc.merge_review_queue(root, target, self.EPISODES, sources)
+            rows = self._read(target)
+            rows[0]["editorial_decision"] = "accepted"
+            self._write(target, list(rows[0]), rows)
+            # Rerun after the glossary gained an entry.
+            self._write(occurrences, bmc.HIT_FIELDS, [self._hit("g1", "20.0"), self._hit("g2", "45.0")])
+            total, stale = bmc.merge_review_queue(root, target, self.EPISODES, sources)
+            self.assertEqual((total, stale), (2, 0))
+            rows = {r["glossary_id"]: r for r in self._read(target)}
+            self.assertEqual(rows["g1"]["editorial_decision"], "accepted")
+            self.assertEqual(rows["g2"]["editorial_decision"], "unreviewed")
+            self.assertEqual(rows["g2"]["row_status"], "current")
+
+    def test_review_queue_carries_per_show_decisions(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "unhhhh").mkdir()
+            self._write(root / "unhhhh" / "phrase_occurrences.csv", bmc.HIT_FIELDS, [self._hit("g1", "20.0")])
+            self._write(root / "unhhhh" / "review_queue.csv", bmc.REVIEW_FIELDS,
+                        [self._hit("g1", "20.0") | {"editorial_decision": "rejected", "reviewer_notes": "guest"}])
+            target = root / "master_review_queue.csv"
+            bmc.merge_review_queue(root, target, self.EPISODES, (("UNHhhh", "unhhhh"),))
+            row = self._read(target)[0]
+            self.assertEqual((row["editorial_decision"], row["reviewer_notes"]), ("rejected", "guest"))
 
 
 if __name__ == "__main__":

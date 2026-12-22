@@ -181,29 +181,50 @@ def _review_sort(row):
     return (row["show"], row["glossary_id"], row["video_id"], t)
 
 
-def merge_review_queue(root: Path, target: Path, episodes: dict, sources: tuple):
-    """Never discard pre-existing human decisions on reruns; append only new rows.
+def _is_annotated(row) -> bool:
+    return ((row.get("editorial_decision") or "").strip() not in ("", "unreviewed")
+            or bool((row.get("speaker_verified") or "").strip())
+            or bool((row.get("reviewer_notes") or "").strip()))
 
-    Rows no longer produced upstream are kept and marked row_status=stale_upstream.
-    The file is written to a temporary path and swapped in, so an interrupted
-    run cannot truncate existing annotations.
+
+def merge_review_queue(root: Path, target: Path, episodes: dict, sources: tuple):
+    """Rebuild the master review queue without losing human decisions.
+
+    Rows come from each show's phrase_occurrences.csv, which is regenerated on
+    every run, so new matches always appear. Decisions are carried over from the
+    existing master queue first, then from each show's review_queue.csv if present.
+    Annotated rows that are no longer produced upstream are kept and marked
+    row_status=stale_upstream; unannotated ones are dropped, as they hold nothing
+    to preserve. The file is written to a temporary path and swapped in, so an
+    interrupted run cannot truncate existing annotations.
     """
-    known = {}
+    decisions = {}
     if target.exists():
         for row in csv_rows(target, REVIEW_FIELDS):
-            known[_review_key(row)] = row
-    current = set()
+            if _is_annotated(row):
+                decisions[_review_key(row)] = row
     for _, slug in sources:
         path = root / slug / "review_queue.csv"
-        for row in csv_rows(path, REVIEW_FIELDS):
-            if (row["show"], row["video_id"]) not in episodes:
-                raise ValueError(f"Review row references unknown video in {path}: {row['video_id']}")
-            current.add(_review_key(row))
-            known.setdefault(_review_key(row), row)
+        if path.is_file():
+            for row in csv_rows(path, REVIEW_FIELDS):
+                if _is_annotated(row):
+                    decisions.setdefault(_review_key(row), row)
+    rows = {}
+    for _, slug in sources:
+        path = root / slug / "phrase_occurrences.csv"
+        for hit in csv_rows(path, HIT_FIELDS):
+            if (hit["show"], hit["video_id"]) not in episodes:
+                raise ValueError(f"Phrase match references unknown video in {path}: {hit['video_id']}")
+            row = {c: hit.get(c, "") for c in REVIEW_FIELDS}
+            row.update(editorial_decision="unreviewed", speaker_verified="", reviewer_notes="")
+            rows.setdefault(_review_key(row), row)
+    current = set(rows)
+    for key, row in decisions.items():
+        rows[key] = row
     tmp = target.with_name(target.name + ".tmp")
     f, w = writer(tmp, REVIEW_FIELDS + ["episode_key", "content_type", "source_relationship", "row_status"])
     try:
-        for row in sorted(known.values(), key=_review_sort):
+        for row in sorted(rows.values(), key=_review_sort):
             metadata = episodes.get((row["show"], row["video_id"]), {})
             w.writerow({**row, "episode_key": metadata.get("episode_key", ""),
                         "content_type": metadata.get("content_type", ""),
@@ -212,8 +233,7 @@ def merge_review_queue(root: Path, target: Path, episodes: dict, sources: tuple)
     finally:
         f.close()
     os.replace(tmp, target)
-    stale = len(known) - len(current & set(known))
-    return len(known), stale
+    return len(rows), len(rows) - len(current)
 
 
 def build(root: Path, out: Path, overrides_path: Path | None = None, min_words: int = 12) -> dict:
@@ -222,7 +242,7 @@ def build(root: Path, out: Path, overrides_path: Path | None = None, min_words: 
     if min_words < 4:
         raise ValueError("--min-reuse-words must be at least 4")
     for name, slug in SOURCES:
-        for filename in ("episodes.csv", "transcript_cues.csv", "phrase_occurrences.csv", "phrase_summary.csv", "review_queue.csv"):
+        for filename in ("episodes.csv", "transcript_cues.csv", "phrase_occurrences.csv", "phrase_summary.csv"):
             if not (root / slug / filename).is_file():
                 raise FileNotFoundError(f"Missing {root / slug / filename}. Process {name} first.")
     out.mkdir(parents=True, exist_ok=True)
